@@ -27,6 +27,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.kerr.VoiceInputManager
+import com.example.kerr.ai.AgentCommand
+import com.example.kerr.ai.LocalLlmEngine
+import kotlinx.coroutines.launch
 
 
 @Composable
@@ -35,6 +38,10 @@ fun AgentHomeScreen(
 ) {
     val context= LocalContext.current
     val voiceManager=remember { VoiceInputManager(context) }
+    val llmEngine=remember { LocalLlmEngine() }
+    val scope=rememberCoroutineScope()
+    var isThinking by remember { mutableStateOf(false) }
+    var aiDecision by remember { mutableStateOf<AgentCommand?>(null) }
     var commandText by remember { mutableStateOf("") }
 
     DisposableEffect(Unit) {
@@ -152,20 +159,47 @@ fun AgentHomeScreen(
                 unfocusedContainerColor = Color.White
             ),
             trailingIcon = {
-                IconButton(onClick = {if (commandText.isNotBlank()){
-                    onExecuteCommand(commandText)
-                }
-                },
-                    enabled = commandText.isNotBlank()
+                IconButton(onClick = {if (commandText.isNotBlank() && !isThinking
+                             ){ scope.launch { isThinking=true
+                    try {
+                        val decision=llmEngine.decideAction(commandText)
+                        aiDecision=decision
+                        onExecuteCommand(commandText)
+                    }
+                    finally {
+                    isThinking=false
+                    }
+                } } },
+
+                    enabled = commandText.isNotBlank() && !isThinking
                     )
                 {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Send,
                         contentDescription = "Run Command",
-                        tint = if (commandText.isNotBlank()) accentOrange else Color.Gray
+                        tint = if (commandText.isNotBlank() && !isThinking) accentOrange else Color.Gray
                     )
                 }
             }
         )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        when {
+            isThinking -> {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(28.dp),
+                    color = accentOrange,
+                    strokeWidth = 3.dp
+                )
+            }
+            aiDecision != null -> {
+                Text(
+                    text = "Intent: ${aiDecision?.intent} | Item: ${aiDecision?.productQuery} | Apps: ${aiDecision?.targetApps?.joinToString { it.displayName }}",
+                    fontSize = 13.sp,
+                    color = Color(0xFF4A3F35)
+                )
+            }
+        }
     }
 }
