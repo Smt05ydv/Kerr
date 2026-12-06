@@ -29,6 +29,7 @@ import androidx.core.content.ContextCompat
 import com.example.kerr.VoiceInputManager
 import com.example.kerr.ai.AgentCommand
 import com.example.kerr.ai.LocalLlmEngine
+import com.example.kerr.service.KerrAccessibilityService
 import kotlinx.coroutines.launch
 
 
@@ -164,6 +165,7 @@ fun AgentHomeScreen(
                     try {
                         val decision=llmEngine.decideAction(commandText)
                         aiDecision=decision
+                        KerrAccessibilityService.startTask(context,decision)
                         onExecuteCommand(commandText)
                     }
                     finally {
