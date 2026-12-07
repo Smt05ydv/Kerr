@@ -94,10 +94,14 @@ class KerrAccessibilityService: AccessibilityService() {
             AutomationStep.READING_PRICES -> {
                 val visibleTexts = mutableListOf<String>()
                 collectTexts(rootNode, visibleTexts)
-                val priceSnippets = visibleTexts.filter { "₹" in it }
+                val priceSnippets = visibleTexts.filter {
+                    "₹" in it || it.contains("Rs", ignoreCase = true)
+                }
                 if (priceSnippets.isNotEmpty()) {
                     Log.d(TAG, "${expectedApp.displayName} prices found: $priceSnippets")
                     currentStep = AutomationStep.IDLE
+                } else {
+                    Log.d(TAG, "Still waiting for prices on ${expectedApp.displayName}. Visible sample: ${visibleTexts.take(10)}")
                 }
             }
 
@@ -155,10 +159,43 @@ class KerrAccessibilityService: AccessibilityService() {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query)
         }
         val typed = editableNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-        if (typed && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-            editableNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        if (typed) {
+            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+            // 1. Wait 350ms for Gboard to settle, then tap the bottom-right Search key
+            mainHandler.postDelayed({
+                tapKeyboardSearchKey()
+            }, 350L)
+
+            // 2. Wait 2.2s for product cards to finish loading, then read rootInActiveWindow
+            mainHandler.postDelayed({
+                if (currentStep == AutomationStep.READING_PRICES) {
+                    val freshRoot = rootInActiveWindow ?: return@postDelayed
+                    val texts = mutableListOf<String>()
+                    collectTexts(freshRoot, texts)
+                    val prices = texts.filter { "₹" in it || it.contains("Rs", ignoreCase = true) }
+                    if (prices.isNotEmpty()) {
+                        Log.d(TAG, "${expectedAppName()} prices found: $prices")
+                        currentStep = AutomationStep.IDLE
+                    } else {
+                        Log.d(TAG, "Delayed read (${expectedAppName()}) sample: ${texts.take(15)}")
+                    }
+                }
+            }, 2200L)
         }
         return typed
+    }
+
+    private fun expectedAppName(): String {
+        return currentCommand?.targetApps?.getOrNull(currentAppIndex)?.displayName ?: "App"
+    }
+
+    private fun tapKeyboardSearchKey() {
+        val metrics = resources.displayMetrics
+        val searchKeyX = metrics.widthPixels * 0.92f
+        val searchKeyY = metrics.heightPixels * 0.91f
+        Log.d(TAG, "Tapping keyboard Search key at ($searchKeyX, $searchKeyY)")
+        tapAt(searchKeyX, searchKeyY)
     }
 
     private fun findFirstEditableNode(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -169,12 +206,13 @@ class KerrAccessibilityService: AccessibilityService() {
         }
         return null
     }
-    private fun collectTexts(node: AccessibilityNodeInfo?, out: MutableList<String>)   {
-        if (node==null) return
-      node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { out.add(it) }
- for (i in 0 until node.childCount){
-     collectTexts(node.getChild(i),out)
- }
+    private fun collectTexts(node: AccessibilityNodeInfo?, out: MutableList<String>) {
+        if (node == null) return
+        node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { out.add(it) }
+        node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { out.add(it) }
+        for (i in 0 until node.childCount) {
+            collectTexts(node.getChild(i), out)
+        }
     }
 
     override fun onInterrupt() {
