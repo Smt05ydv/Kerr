@@ -6,13 +6,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <queries>
         <intent>
-            <action android:name="andrroid.speech.RecognitionService"/>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
         </intent>
-        <package android:name="com.grofers.customerapp"/>
-        <package android:name="com.zeptoconsumerapp"/>
-        <package android:name="in.swiggy.android"/>
-        <package android:name="com.bigbasket.mobileapp"/>
-
     </queries>
 
     <application

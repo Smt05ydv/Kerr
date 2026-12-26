@@ -24,6 +24,7 @@ class KerrAccessibilityService: AccessibilityService() {
     companion object {
         private const val TAG = "KerrService"
         var currentCommand: AgentCommand? = null
+        var instance: KerrAccessibilityService? = null
         var currentAppIndex: Int = 0
         var currentStep: AutomationStep = AutomationStep.IDLE
 
@@ -52,21 +53,31 @@ class KerrAccessibilityService: AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        Log.d(TAG, "KerrAccessibility Service connected!")
+        instance = this
+        val apps = InstalledAppsRegistry.getLaunchableApps(this)
+        Log.d(TAG, "Kerr connected! Discovered ${apps.size} launchable apps: ${apps.take(8).joinToString { it.label }}")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (currentStep == AutomationStep.IDLE) return
-
         val now = System.currentTimeMillis()
-        if (now - lastProccessedTime < 700L) return
+        if (now - lastProccessedTime < 2500L) return
         lastProccessedTime = now
 
         val rootNode = rootInActiveWindow ?: return
+
+        // Phase 1 test: log the serialized UI m
+        // ap of whatever screen is currently open
+        val activePkg = rootNode.packageName?.toString()?:return
+        if (activePkg == "com.android.launcher" || activePkg == "com.android.systemui") return
+        val snap = ScreenSerializer.serialize(rootNode)
+
+        Log.d(TAG, "=== SCREEN (${snap.packageName}) ===\n${snap.promptText}")
+
+        if (currentStep == AutomationStep.IDLE) return
         val command = currentCommand ?: return
         val expectedApp = command.targetApps.getOrNull(currentAppIndex) ?: return
 
-        val activePkg = rootNode.packageName?.toString()
+
         if (activePkg != expectedApp.packageName) {
             Log.d(TAG, "Waiting for ${expectedApp.displayName}, current screen is: $activePkg")
             return
@@ -218,6 +229,11 @@ class KerrAccessibilityService: AccessibilityService() {
     override fun onInterrupt() {
         Log.d(TAG,"Service Interrupted !")
         currentStep= AutomationStep.IDLE
+    }
+
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        instance = null
+        return super.onUnbind(intent)
     }
 }
 

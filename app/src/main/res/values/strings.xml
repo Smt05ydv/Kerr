@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Kerr</string>
+    <string name="accessibility_service_description">Kerr AI Agent screen reader and automation controller</string>
 </resources>

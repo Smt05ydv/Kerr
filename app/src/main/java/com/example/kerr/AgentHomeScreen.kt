@@ -27,22 +27,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.kerr.VoiceInputManager
-import com.example.kerr.ai.AgentCommand
+import com.example.kerr.ai.AgentOrchestrator
 import com.example.kerr.ai.LocalLlmEngine
-import com.example.kerr.service.KerrAccessibilityService
-import kotlinx.coroutines.launch
-
 
 @Composable
 fun AgentHomeScreen(
-    onExecuteCommand: (String) -> Unit= {}
+    onExecuteCommand: (String) -> Unit = {}
 ) {
-    val context= LocalContext.current
-    val voiceManager=remember { VoiceInputManager(context) }
-    val llmEngine=remember { LocalLlmEngine() }
-    val scope=rememberCoroutineScope()
+    val context = LocalContext.current
+    val voiceManager = remember { VoiceInputManager(context) }
+    val llmEngine = remember { LocalLlmEngine() }
+    val orchestrator = remember { AgentOrchestrator(llmEngine) }
     var isThinking by remember { mutableStateOf(false) }
-    var aiDecision by remember { mutableStateOf<AgentCommand?>(null) }
+    var aiDecision by remember { mutableStateOf("") }
     var commandText by remember { mutableStateOf("") }
 
     DisposableEffect(Unit) {
@@ -51,19 +48,18 @@ fun AgentHomeScreen(
 
     LaunchedEffect(voiceManager.spokenText) {
         if (voiceManager.spokenText.isNotEmpty()) {
-            commandText=voiceManager.spokenText
+            commandText = voiceManager.spokenText
         }
     }
 
-    val permissionLauncher= rememberLauncherForActivityResult(
-        contract= ActivityResultContracts.RequestPermission()
-    )
-    {
-        isGranted->
-        if (isGranted){
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
             voiceManager.startListening()
         }
     }
+
     val normalizedVoiceLevel by animateFloatAsState(
         targetValue = if (voiceManager.isListening) {
             (voiceManager.rmsDb / 10f).coerceIn(0f, 1f)
@@ -78,26 +74,27 @@ fun AgentHomeScreen(
     )
 
     val isListening = voiceManager.isListening
-    val backgroundColor= Color(0xFFFFF8F0)
-    val accentOrange= Color(0xFFE87A3E)
+    val backgroundColor = Color(0xFFFFF8F0)
+    val accentOrange = Color(0xFFE87A3E)
 
-    Column(modifier = Modifier
-        .fillMaxSize()
-        .background(backgroundColor)
-        .imePadding()
-        .padding(24.dp),
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(backgroundColor)
+            .imePadding()
+            .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center) {
+        verticalArrangement = Arrangement.Center
+    ) {
         Text(
             text = if (isListening) "Listening closely..." else "Tap mic or type a task",
             fontSize = 16.sp,
             fontWeight = FontWeight.Medium,
-            color=if (isListening) accentOrange else Color(0xFF6D5D50)
+            color = if (isListening) accentOrange else Color(0xFF6D5D50)
         )
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // PLACEHOLDER FOR CHUNK 2: Cute Fennec Fox Face
         Box(
             modifier = Modifier
                 .size(220.dp)
@@ -108,8 +105,6 @@ fun AgentHomeScreen(
         }
 
         Spacer(modifier = Modifier.height(32.dp))
-
-        // Next: we will add the Mic button right here!
 
         FilledIconButton(
             onClick = {
@@ -148,9 +143,9 @@ fun AgentHomeScreen(
 
         OutlinedTextField(
             value = commandText,
-            onValueChange = {commandText=it},
+            onValueChange = { commandText = it },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = {Text("Give Command")},
+            placeholder = { Text("Give Command") },
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
             colors = OutlinedTextFieldDefaults.colors(
@@ -160,22 +155,27 @@ fun AgentHomeScreen(
                 unfocusedContainerColor = Color.White
             ),
             trailingIcon = {
-                IconButton(onClick = {if (commandText.isNotBlank() && !isThinking
-                             ){ scope.launch { isThinking=true
-                    try {
-                        val decision=llmEngine.decideAction(commandText)
-                        aiDecision=decision
-                        KerrAccessibilityService.startTask(context,decision)
-                        onExecuteCommand(commandText)
-                    }
-                    finally {
-                    isThinking=false
-                    }
-                } } },
-
+                IconButton(
+                    onClick = {
+                        if (commandText.isNotBlank() && !isThinking) {
+                            isThinking = true
+                            val goal = commandText.trim()
+                            orchestrator.startTask(
+                                context = context,
+                                goal = goal,
+                                onStatusUpdate = { status ->
+                                    aiDecision = status
+                                },
+                                onComplete = { finalResult ->
+                                    aiDecision = finalResult
+                                    isThinking = false
+                                }
+                            )
+                            onExecuteCommand(goal)
+                        }
+                    },
                     enabled = commandText.isNotBlank() && !isThinking
-                    )
-                {
+                ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Send,
                         contentDescription = "Run Command",
@@ -187,21 +187,26 @@ fun AgentHomeScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        when {
-            isThinking -> {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(28.dp),
-                    color = accentOrange,
-                    strokeWidth = 3.dp
-                )
-            }
-            aiDecision != null -> {
+        if (isThinking) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(28.dp),
+                color = accentOrange,
+                strokeWidth = 3.dp
+            )
+            if (aiDecision.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Intent: ${aiDecision?.intent} | Item: ${aiDecision?.productQuery} | Apps: ${aiDecision?.targetApps?.joinToString { it.displayName }}",
+                    text = aiDecision,
                     fontSize = 13.sp,
-                    color = Color(0xFF4A3F35)
+                    color = Color(0xFF6D5D50)
                 )
             }
+        } else if (aiDecision.isNotBlank()) {
+            Text(
+                text = aiDecision,
+                fontSize = 13.sp,
+                color = Color(0xFF4A3F35)
+            )
         }
     }
 }
